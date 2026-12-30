@@ -1,0 +1,92 @@
+name: punchup
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    ports: ["127.0.0.1:5432:5432"]
+    environment:
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: admin
+      POSTGRES_DB: punchup
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U admin -d punchup"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  pgadmin:
+    image: dpage/pgadmin4:9
+    ports: ["127.0.0.1:8080:80"]
+    # libpq only reads a password file with mode 600, which a Windows bind mount
+    # cannot give, so write it inside the container on every start.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - echo 'postgres:5432:*:admin:admin' > /tmp/pgpass && chmod 600 /tmp/pgpass && exec /entrypoint.sh
+    environment:
+      # Required by the image; the address is a placeholder.
+      PGADMIN_DEFAULT_EMAIL: admin@vlamaz.com
+      PGADMIN_DEFAULT_PASSWORD: admin
+      # Desktop mode: no login screen. The port is only open to this PC.
+      PGADMIN_CONFIG_SERVER_MODE: "False"
+      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"
+      PGADMIN_CONFIG_UPGRADE_CHECK_ENABLED: "False"
+      PGADMIN_DISABLE_POSTFIX: "true"
+      # Re-read servers.json on every start.
+      PGADMIN_REPLACE_SERVERS_ON_STARTUP: "True"
+    volumes:
+      - pgadmin:/var/lib/pgadmin
+      - ./pgadmin/servers.json:/pgadmin4/servers.json:ro
+    mem_limit: 512m
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  backend:
+    build: ./backend
+    ports: ["127.0.0.1:8000:8000"]
+    environment:
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
+      PUNCHUP_MODEL: ${PUNCHUP_MODEL:-}
+      DATABASE_URL: postgresql://admin:admin@postgres:5432/punchup
+      # Bind mounts from Windows do not send file events into the container.
+      WATCHFILES_FORCE_POLLING: "true"
+    volumes:
+      - ./backend:/app
+      - ./assets:/assets
+    mem_limit: 1536m
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  frontend:
+    build: ./frontend
+    ports: ["127.0.0.1:3000:3000"]
+    environment:
+      API_URL: http://backend:8000
+      VITE_POLLING: "true"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    mem_limit: 512m
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  pgadmin:

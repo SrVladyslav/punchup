@@ -1,0 +1,152 @@
+# CI: lints, tests and dependency audits for the backend and the frontend.
+#
+# Security rules for this file:
+#   * read-only token, no secrets anywhere, never `pull_request_target`;
+#   * every action is pinned to a full commit SHA (the tag is in the comment; Dependabot bumps them);
+#   * the admin/admin database password only exists inside the job's throwaway PostgreSQL.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 5 * * 1" # Mondays: new advisories show up without a commit (only the audit job runs)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_VERSION: "0.12.9" # the same as backend/Dockerfile
+
+jobs:
+  backend:
+    name: Backend
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      # The same image and credentials as docker-compose.yml, which the tests default to.
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: admin
+          POSTGRES_PASSWORD: admin
+          POSTGRES_DB: punchup
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U admin -d punchup"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+
+      - name: Install dependencies (lockfile enforced)
+        run: uv sync --locked
+
+      - name: Ruff lint
+        run: uv run --no-sync ruff check .
+
+      - name: Ruff format
+        run: uv run --no-sync ruff format --check .
+
+      # The tests use a fake agent SDK: no token and no subscription usage.
+      - name: Tests
+        run: uv run --no-sync pytest -v
+
+  frontend:
+    name: Frontend
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies (lockfile enforced)
+        run: npm ci
+
+      - name: Biome lint and format
+        run: npm run lint
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+  audit:
+    name: Dependency audits
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+
+      # Reads package-lock.json only, so nothing needs installing.
+      - name: npm audit
+        working-directory: frontend
+        run: npm audit --audit-level high
+
+      - name: pip-audit (the versions locked in uv.lock)
+        working-directory: backend
+        run: |
+          uv export --frozen --all-groups --no-emit-project --output-file "$RUNNER_TEMP/requirements.txt"
+          uvx pip-audit@2.10.1 --require-hashes --disable-pip -r "$RUNNER_TEMP/requirements.txt"
+
+  scripts:
+    name: Shell scripts
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Shell syntax and shellcheck
+        run: |
+          for script in scripts/*.sh; do sh -n "$script"; done
+          shellcheck --severity=warning scripts/*.sh
+
+      # Throwaway repositories and fake keys: the checks that stop a secret from being pushed.
+      - name: Secret check tests
+        run: sh scripts/test-check-secrets.sh

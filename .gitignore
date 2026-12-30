@@ -221,3 +221,38 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# punchup: local and personal data
+assets/*
+!assets/README.md
+!assets/branding/
+assets/branding/*
+!assets/branding/README.md
+docs/adr/*
+GLOSSARY.md
+PROMPTS.md
+backups/
+*.dump
+node_modules/
+*.db
+*.db-journal
+
+# Secrets: every .env variant except the empty template
+.env
+.env.*
+*.env
+!.env.example
+*.pem
+*.key
+secrets/
+
+# Claude Code
+.claude/
+CLAUDE.local.md
+
+# Docker: local overrides, data and exports
+docker-compose.override.yml
+compose.override.yaml
+pgdata/
+*.dump
+*.tar
