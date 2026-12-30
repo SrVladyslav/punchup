@@ -2,14 +2,14 @@ name: punchup
 
 services:
   postgres:
-    image: postgres:17-alpine
+    image: postgres:19-alpine
     ports: ["127.0.0.1:5432:5432"]
     environment:
       POSTGRES_USER: admin
       POSTGRES_PASSWORD: admin
       POSTGRES_DB: punchup
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - pgdata19:/var/lib/postgresql
     mem_limit: 512m
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U admin -d punchup"]
@@ -88,5 +88,5 @@ services:
         condition: service_healthy
 
 volumes:
-  pgdata:
+  pgdata19:
   pgadmin:

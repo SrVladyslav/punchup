@@ -50,7 +50,7 @@ async def script_socket(
                     queue.put_nowait({"type": "rejected", "message": "Unknown or empty request"})
             except RunBusyError as error:
                 queue.put_nowait({"type": "rejected", "message": str(error)})
-            except (SerializationException, AttributeError):
+            except SerializationException, AttributeError:
                 queue.put_nowait({"type": "rejected", "message": "Expected a JSON object"})
     except WebSocketDisconnect:
         pass
