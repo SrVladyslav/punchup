@@ -43,7 +43,7 @@ wsl --shutdown
 
 ## Database
 
-PostgreSQL, in the `pgdata` Docker volume.
+PostgreSQL, in the `pgdata19` Docker volume.
 
 ```sh
 sh scripts/db-backup.sh                    # copy it to backups/

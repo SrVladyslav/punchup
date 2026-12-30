@@ -1,6 +1,6 @@
 # backend
 
-Litestar on Python 3.13, managed with uv.
+Litestar on Python 3.15, managed with uv.
 
 | Folder | Content |
 | --- | --- |
